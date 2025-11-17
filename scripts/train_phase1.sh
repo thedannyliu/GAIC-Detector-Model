@@ -16,7 +16,8 @@ conda activate gaic-detector
 DATA_PATH="${DATA_PATH:-data/frames/train}"
 EVAL_DATA_PATH="${EVAL_DATA_PATH:-data/frames/val/youtube_v1}"
 RESNET_PATH="${RESNET_PATH:-external/AIDE/pretrained_ckpts/resnet50.pth}"
-CONVNEXT_PATH="${CONVNEXT_PATH:-external/AIDE/pretrained_ckpts/open_clip_pytorch_model.bin}"
+CONVNEXT_PATH="${CONVNEXT_PATH:-laion2b_s34b_b82k_augreg_soup}"  # 使用 pretrained 字串
+PRETRAINED_CKPT="${PRETRAINED_CKPT:-external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth}"  # GenImage pretrained model
 OUTPUT_DIR="${OUTPUT_DIR:-results/phase1_youtube_v1}"
 BATCH_SIZE="${BATCH_SIZE:-64}"
 EPOCHS="${EPOCHS:-30}"
@@ -24,10 +25,11 @@ LR="${LR:-5e-4}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
 
 echo "="================================================================
-echo "AIDE Phase 1 Training"
+echo "AIDE Phase 1 Training (Fine-tune from GenImage)"
 echo "="================================================================
 echo "Data path: $DATA_PATH"
 echo "Eval data path: $EVAL_DATA_PATH"
+echo "Pretrained checkpoint: $PRETRAINED_CKPT"
 echo "ResNet path: $RESNET_PATH"
 echo "ConvNeXt path: $CONVNEXT_PATH"
 echo "Output dir: $OUTPUT_DIR"
@@ -36,17 +38,23 @@ echo "Epochs: $EPOCHS"
 echo "Learning rate: $LR"
 echo "="================================================================
 
-# 檢查權重檔案是否存在
-if [ ! -f "$RESNET_PATH" ]; then
-    echo "錯誤: ResNet 權重不存在: $RESNET_PATH"
-    echo "請參考 docs/download_weights.md 下載權重"
-    exit 1
+# 檢查預訓練 checkpoint 是否存在
+if [ ! -f "$PRETRAINED_CKPT" ]; then
+    echo "警告: GenImage pretrained checkpoint 不存在: $PRETRAINED_CKPT"
+    echo "將從頭訓練（使用 backbone 權重）"
+    RESUME_ARG=""
+else
+    echo "✓ 找到 GenImage pretrained checkpoint"
+    RESUME_ARG="--resume $PRETRAINED_CKPT"
 fi
 
-if [ ! -f "$CONVNEXT_PATH" ]; then
-    echo "錯誤: ConvNeXt 權重不存在: $CONVNEXT_PATH"
-    echo "請參考 docs/download_weights.md 下載權重"
-    exit 1
+# 檢查權重檔案是否存在（僅在從頭訓練時需要）
+if [ -z "$RESUME_ARG" ]; then
+    if [ ! -f "$RESNET_PATH" ]; then
+        echo "錯誤: ResNet 權重不存在: $RESNET_PATH"
+        echo "請參考 docs/download_weights.md 下載權重"
+        exit 1
+    fi
 fi
 
 # 檢查資料目錄是否存在
@@ -78,6 +86,7 @@ python scripts/train_phase1.py \
     --lr "$LR" \
     --num_workers "$NUM_WORKERS" \
     --pin_mem \
+    $RESUME_ARG \
     "$@"  # 傳遞額外參數
 
 echo ""
