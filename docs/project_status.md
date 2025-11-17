@@ -7,44 +7,58 @@
 ### 1. Git 與專案初始化
 - [x] 建立 `.gitignore`（排除 data/, results/ 等大檔案）
 - [x] Git 初始化並設定 remote
-- [x] Clone AIDE repository 到 `external/AIDE`
+- [x] 整合 AIDE repository 到 `external/AIDE`
 - [x] 提交初始專案結構
+- [x] 建立開發分支 `dev`
 
 ### 2. 文件
 - [x] 完成 `docs/master_plan.md`（詳細工程計畫）
 - [x] 建立 `README.md`（專案說明）
 - [x] 下載並放置 AIDE 論文 PDF
+- [x] 建立 `docs/download_weights.md`（權重下載指南）
+- [x] 建立 `docs/project_status.md`（專案狀態追蹤）
 
 ### 3. 環境設置
 - [x] Conda 環境 `gaic-detector` 已建立
+- [x] 建立 `requirements.txt`
 - [x] 安裝所有必要套件（torch, opencv, pandas, kornia 等）
 - [x] 驗證 AIDE 模型可以成功 import
 - [x] 建立環境檢查 script (`scripts/check_environment.py`)
+- [x] 建立權重檢查 script (`scripts/check_aide_weights.py`)
 
 ### 4. 資料準備
 - [x] 影片已放置在 `data/fake_video/real/` (24 支, 779 MB)
 - [x] 影片已放置在 `data/fake_video/fake/` (26 支, 269 MB)
 - [x] 建立必要的目錄結構
 
-### 5. Git Commits
+### 5. 核心功能實作（dev branch）
+- [x] `scripts/extract_frames.py` - Frame 抽取與 dedupe
+- [x] `scripts/split_dataset.py` - Dataset split（train/val/test）
+- [x] `scripts/aide_phase1_utils.py` - Phase 1 模型建構（凍結 backbone）
+- [x] `scripts/train_phase1.py` - Phase 1 訓練主程式
+- [x] `scripts/train_phase1.sh` - 訓練 shell wrapper
+- [x] `scripts/eval_aide.py` - 模型評估（可用於 baseline 和 Phase 1）
+- [x] `scripts/compare_results.py` - 結果比較與報告生成
+
+### 6. Git Commits (dev branch)
 ```
-b70e9ad - feat: add environment check script
-5382bfd - docs: add README.md and scripts directory structure
-f098540 - feat: initial project structure with master plan
-f048dcd - chore: add .gitignore
+8c7be83 - feat: implement evaluation and comparison scripts
+5e6191a - feat: implement Phase 1 training script and shell wrapper
+d562e45 - feat: implement Phase 1 model builder with backbone freezing
+52a7bd0 - feat: implement dataset split with video-level separation
+f7af68d - feat: implement frame extraction with dedupe support
+48c675b - docs: add weights download guide and check script
+d2dc0ba - feat: add requirements.txt with all dependencies
 ```
 
 ## 📋 下一步（按順序執行）
 
-### Step 1: 實作 Frame 抽取 Script
-建立 `scripts/extract_frames.py`：
-- 從 `data/fake_video/real/` 和 `fake/` 抽取 frame
-- 使用 2 fps 抽取
-- 實作 dedupe（threshold=0.05）
-- 輸出到 `data/frames_raw/`
-- 產生 `data/metadata/frames_index_raw.csv`
+### Step 1: 下載 AIDE 預訓練權重 ⚠️ **需手動執行**
+- 從 Google Drive 下載權重：https://drive.google.com/file/d/1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz/view?usp=drive_link
+- 放置到 `external/AIDE/pretrained_ckpts/`
+- 驗證：`python scripts/check_aide_weights.py`
 
-**預估時間**：1-2 天（開發 + 測試）
+**預估時間**：0.5 天
 
 ### Step 2: 執行 Frame 抽取
 ```bash
@@ -52,53 +66,82 @@ conda activate gaic-detector
 python scripts/extract_frames.py
 ```
 
+這會：
+- 從 `data/fake_video/real/` 和 `fake/` 抽取 frame（2 fps）
+- 進行 dedupe（threshold=0.05）
+- 輸出到 `data/frames_raw/`
+- 產生 `data/metadata/frames_index_raw.csv`
+
 **預估時間**：0.5-1 天（執行 + 驗證）
 
-### Step 3: 實作 Dataset Split Script
-建立 `scripts/split_dataset.py`：
+### Step 3: 執行 Dataset Split
+```bash
+python scripts/split_dataset.py
+```
+
+這會：
 - 以影片為單位做 70/15/15 split
-- 輸出到 `data/frames/train/val/test/`
+- 輸出到 `data/frames/train/val/test/youtube_v1/`
 - 產生 `data/metadata/frames_index.csv`
-
-**預估時間**：0.5-1 天
-
-### Step 4: 下載 AIDE 預訓練權重
-- 從 Google Drive 下載權重
-- 放置到 `external/AIDE/pretrained_ckpts/`
 
 **預估時間**：0.5 天
 
-### Step 5: 實作 Phase 1 訓練
-建立以下檔案：
-- `scripts/aide_phase1_utils.py`（模型凍結）
-- `scripts/train_phase1.py`（訓練主程式）
-- `scripts/train_phase1.sh`（Shell wrapper）
-
-**預估時間**：1-2 天
-
-### Step 6: 執行 Phase 1 訓練
+### Step 4: 執行 Phase 1 訓練
 ```bash
 bash scripts/train_phase1.sh
 ```
 
+這會：
+- 凍結所有 backbone
+- 只訓練 classifier head
+- 訓練 30 epochs（可調整）
+- 儲存 checkpoint 到 `results/phase1_youtube_v1/`
+
 **預估時間**：1-3 天（視 GPU 而定）
 
-### Step 7: 實作評估 Scripts
-建立：
-- `scripts/eval_aide_baseline.py`
-- `scripts/eval_aide_phase1.py`
-- `scripts/compare_results.py`
-
-**預估時間**：1 天
-
-### Step 8: 執行評估與結果整理
+### Step 5: 評估 Baseline 模型
 ```bash
-python scripts/eval_aide_baseline.py
-python scripts/eval_aide_phase1.py
-python scripts/compare_results.py
+python scripts/eval_aide.py \
+  --eval_data_path data/frames/test/youtube_v1 \
+  --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
+  --convnext_path external/AIDE/pretrained_ckpts/open_clip_pytorch_model.bin \
+  --output_dir results/baseline_youtube_v1
 ```
 
-**預估時間**：0.5-1 天
+**預估時間**：0.5 天
+
+### Step 6: 評估 Phase 1 模型
+```bash
+python scripts/eval_aide.py \
+  --eval_data_path data/frames/test/youtube_v1 \
+  --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
+  --convnext_path external/AIDE/pretrained_ckpts/open_clip_pytorch_model.bin \
+  --checkpoint results/phase1_youtube_v1/checkpoints/ckpt_best.pth \
+  --output_dir results/phase1_youtube_v1
+```
+
+**預估時間**：0.5 天
+
+### Step 7: 比較結果
+```bash
+python scripts/compare_results.py \
+  --baseline_metrics results/baseline_youtube_v1/metrics_test.json \
+  --phase1_metrics results/phase1_youtube_v1/metrics_test.json \
+  --output_dir results/comparison
+```
+
+這會產生：
+- `comparison_results.json` - 詳細比較數據
+- `comparison_report.md` - Markdown 報告
+
+**預估時間**：0.5 天
+
+### Step 8: Merge 到 main branch
+```bash
+git checkout main
+git merge dev
+git push origin main
+```
 
 ## 📊 資料統計
 
