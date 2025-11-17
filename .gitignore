@@ -1,0 +1,42 @@
+# Data directories (too large, contains video and frames)
+data/
+
+# Results and outputs (checkpoints, logs)
+results/
+outputs/
+logs/
+
+# Python
+*.pyc
+__pycache__/
+*.pyo
+*.pyd
+.Python
+*.so
+*.egg-info/
+dist/
+build/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# AIDE submodule git (keep AIDE's git history but don't push to our repo)
+external/AIDE/.git/
+
+# Pretrained weights
+external/AIDE/pretrained_ckpts/
+
+# Environment
+.env
+*.log
