@@ -18,7 +18,11 @@ def check_weights():
     
     required_files = [
         "resnet50.pth",
-        "open_clip_pytorch_model.bin",
+    ]
+    
+    # ConvNeXt 可使用 pretrained 字串，不需要檔案
+    convnext_info = [
+        "open_clip_pytorch_model.bin (可選)",
     ]
     
     optional_files = [
@@ -43,6 +47,17 @@ def check_weights():
         else:
             print(f"  ✗ {filename} (缺少)")
             all_required_exist = False
+    
+    # 顯示 ConvNeXt 資訊
+    print(f"\nConvNeXt 權重:")
+    for info in convnext_info:
+        filepath = CKPT_DIR / info.split()[0]
+        if filepath.exists():
+            size_mb = filepath.stat().st_size / 1024 / 1024
+            print(f"  ✓ {info} ({size_mb:.1f} MB)")
+        else:
+            print(f"  ℹ {info}")
+            print(f"    → 可使用 'laion2b_s34b_b82k_augreg_soup' 讓 open_clip 自動下載")
     
     print(f"\n可選檔案:")
     for filename in optional_files:
