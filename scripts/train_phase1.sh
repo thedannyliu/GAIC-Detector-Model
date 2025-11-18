@@ -14,7 +14,7 @@ conda activate gaic-detector
 
 # 預設參數（可以透過環境變數覆寫）
 DATA_PATH="${DATA_PATH:-data/frames/train}"
-EVAL_DATA_PATH="${EVAL_DATA_PATH:-data/frames/val/youtube_v1}"
+EVAL_DATA_PATH="${EVAL_DATA_PATH:-data/frames/val}"
 RESNET_PATH="${RESNET_PATH:-external/AIDE/pretrained_ckpts/resnet50.pth}"
 CONVNEXT_PATH="${CONVNEXT_PATH:-laion2b_s34b_b82k_augreg_soup}"  # 使用 pretrained 字串
 PRETRAINED_CKPT="${PRETRAINED_CKPT:-external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth}"  # GenImage pretrained model

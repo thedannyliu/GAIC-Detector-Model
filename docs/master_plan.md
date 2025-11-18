@@ -32,6 +32,29 @@
 
 ---
 
+## 0. 重要配置資訊
+
+### 0.0 SLURM 計算資源配置
+
+**GPU 資源**：
+- **使用 GPU**：L40s
+- **Account**：`gts-agarg35-ideas_l40s`
+- **Partition**：`gpu-l40s`
+- **QOS**：`inferno`
+
+**SLURM 提交腳本配置**（`scripts/submit_train.sh`）：
+```bash
+#SBATCH --account=gts-agarg35-ideas_l40s
+#SBATCH --partition=gpu-l40s
+#SBATCH --qos=inferno
+#SBATCH --gres=gpu:1
+```
+
+**預訓練權重路徑**：
+- **GenImage checkpoint**：`external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth`
+- 這是 AIDE 官方在 GenImage 資料集上預訓練的完整模型（3.4GB）
+- **直接使用此權重進行 fine-tune**，無需下載其他權重檔案
+
 ## 0. Repo 結構與總覽
 
 ### 0.1 目前的 repo 結構
@@ -596,43 +619,61 @@ AIDE 的 `TrainDataset` / `TestDataset`（見 `external/AIDE/data/datasets.py`�
 
 ## 7. AIDE 模型與權重整合
 
-### 7.1 取得原始 AIDE 權重
+### 7.1 使用 AIDE GenImage 預訓練權重
 
-你提供的連結（Google Drive）應該包含：
+**重要更新**：我們直接使用 AIDE 官方在 GenImage 資料集上預訓練的權重，無需從頭訓練或下載多個分散的權重檔案。
 
-- 一個或多個 checkpoint，至少包含：
-  - ResNet backbone 權重（SRM + high/low 頻 patch CNN）。
-  - ConvNeXt / CLIP Visual trunk 權重（open_clip）。
-  - AIDE 整體 finetuned 權重。
+**使用的權重**：
+- **GenImage_train.pth**（3.4GB）：AIDE 官方在 GenImage 資料集上預訓練的完整模型
+  - 路徑：`external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth`
+  - 包含所有組件：
+    - HPF (High-pass Filter)
+    - ResNet50 backbone (model_min/model_max)
+    - ConvNeXt XXL (openclip_convnext_xxl)
+    - ConvNeXt projection layer (convnext_proj)
+    - Final classifier (fc)
 
-建議放置：
+**為什麼這樣做**：
+- GenImage_train.pth 是一個完整的 checkpoint，已經包含所有必要的權重
+- 直接在這個 checkpoint 上 fine-tune，比從零開始訓練或組合多個權重檔案更簡單
+- GenImage 資料集本身就是一個大型 AI 生成圖像檢測資料集，是很好的起點
 
-```text
-external/AIDE/pretrained_ckpts/
-  resnet50.pth
-  open_clip_pytorch_model.bin
-  aide_base.pth           # 若有整體 checkpoint
-```
+**不需要額外下載**：
+- ~~ResNet50 SRM 權重~~（已包含在 GenImage_train.pth 中）
+- ~~Open CLIP ConvNeXt 權重~~（已包含在 GenImage_train.pth 中）
+- ~~AIDE base checkpoint~~（直接用 GenImage_train.pth）
 
 > 這個資料夾也可以被 git ignore（例如在專案根 `.gitignore` 加上 `external/AIDE/pretrained_ckpts/`），避免把權重 push 上去。
 
-### 7.2 測試載入 AIDE 模型（只 inference）
+### 7.2 載入 AIDE GenImage 預訓練模型
 
-在專案根目錄新增一個小測試 script（未來可放在 `scripts/check_aide_load.py`）：
-
-1. `sys.path.append("external/AIDE")`
-2. `from models.AIDE import AIDE as AIDE_fn`
-3. 建立模型：
+使用 `--resume` 參數載入 GenImage_train.pth：
 
 ```python
+import sys
+sys.path.append("external/AIDE")
+from models.AIDE import AIDE as AIDE_fn
+
+# 建立模型（使用 pretrained string for ConvNeXt）
 model = AIDE_fn(
-    resnet_path="external/AIDE/pretrained_ckpts/resnet50.pth",
-    convnext_path="external/AIDE/pretrained_ckpts/open_clip_pytorch_model.bin",
+    resnet_path="external/AIDE/pretrained_ckpts/resnet50.pth",  # 用於架構定義
+    convnext_path="laion2b_s34b_b82k_augreg_soup",  # 使用 pretrained string
 )
+
+# 載入完整的 GenImage checkpoint
+checkpoint = torch.load("external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth")
+model.load_state_dict(checkpoint['model'])
 model.eval()
 ```
 
-4. 建立一個假 input tensor，shape `[B, 5, 3, 256, 256]`，確認 forward 可以跑通。
+**訓練時使用 `--resume` 參數**：
+```bash
+python scripts/train_phase1.py \
+  --resume external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth \
+  ...
+```
+
+這樣會載入所有預訓練的權重，然後只 fine-tune classifier head。
 
 ---
 
@@ -719,7 +760,7 @@ def build_aide_phase1(resnet_path: str, convnext_path: str):
 - Optimizer：AdamW（沿用 AIDE）。
 - Weight decay：1e-4。
 
-將命令封裝在 `scripts/train_phase1.sh`（之後實作）：
+將命令封裝在 `scripts/train_phase1.sh`（已實作）：
 
 ```bash
 #!/usr/bin/env bash
@@ -727,14 +768,20 @@ set -e
 
 conda activate gaic-detector
 python scripts/train_phase1.py \
-  --data_path data/frames/train \
+  --data_path data/frames/train/youtube_v1 \
   --eval_data_path data/frames/val/youtube_v1 \
   --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
-  --convnext_path external/AIDE/pretrained_ckpts/open_clip_pytorch_model.bin \
+  --convnext_path laion2b_s34b_b82k_augreg_soup \
+  --resume external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth \
   --output_dir results/phase1_youtube_v1 \
   --batch_size 64 \
   --epochs 30
 ```
+
+**重要參數說明**：
+- `--resume`：載入 GenImage 預訓練權重，從這個 checkpoint 開始 fine-tune
+- `--data_path`：必須指向包含 `0_real` 和 `1_fake` 子目錄的目錄
+- `--convnext_path`：使用 pretrained string 而非本地路徑（AIDE 會自動下載）
 
 ### 8.4 Checkpoint 與 log 存放
 
@@ -756,33 +803,107 @@ results/phase1_youtube_v1/
 
 ---
 
+## 8.4 Checkpoint 格式說明
+
+**所有 checkpoint 的統一格式**：
+
+所有保存的 checkpoint（包括 GenImage_train.pth 和訓練產生的 checkpoint）都使用**完整模型格式**：
+
+```python
+checkpoint = {
+    'model': model.state_dict(),      # 完整的 AIDE 模型權重（所有層）
+    'optimizer': optimizer.state_dict(),  # Optimizer 狀態（可選）
+    'epoch': int,                     # Epoch 數
+    'best_acc': float,                # 最佳驗證準確率（可選）
+    'args': Namespace,                # 訓練參數（可選）
+}
+```
+
+**重要說明**：
+
+1. **`'model'` 包含完整權重**：
+   - HPF (High-pass Filter) 層
+   - ResNet50 backbone (model_min/model_max)
+   - ConvNeXt XXL (openclip_convnext_xxl)
+   - ConvNeXt projection layer (convnext_proj)
+   - Final classifier (fc)
+   - **所有層都在一個 state_dict 中，不需要分別載入**
+
+2. **載入方式**（統一）：
+   ```python
+   from models.AIDE import AIDE as AIDE_fn
+   
+   # 建立模型架構
+   model = AIDE_fn(
+       resnet_path="external/AIDE/pretrained_ckpts/resnet50.pth",
+       convnext_path="laion2b_s34b_b82k_augreg_soup"
+   )
+   
+   # 載入權重
+   checkpoint = torch.load(checkpoint_path, map_location='cpu')
+   model.load_state_dict(checkpoint['model'])
+   model.eval()
+   ```
+
+3. **不需要**分別載入：
+   - ❌ 不需要單獨載入 ResNet50 weights
+   - ❌ 不需要單獨載入 ConvNeXt weights
+   - ❌ 不需要單獨載入 HPF weights
+   - ✅ 一次 `load_state_dict()` 就載入所有組件
+
+4. **三個 checkpoint 的區別**：
+   - **GenImage_train.pth**：AIDE 官方在 GenImage 資料集上訓練的完整模型
+   - **phase1_youtube_v1/ckpt_best.pth**：在 YouTube frames 上 fine-tune 後的模型（無 early stopping）
+   - **phase1_youtube_v1_v2/ckpt_best.pth**：在 YouTube frames 上 fine-tune 後的模型（有 early stopping）
+
+---
+
 ## 9. Baseline vs Fine-tuned 評估
 
 目標：量化比較「原始 AIDE」與「Phase 1 finetuned AIDE」在你 frame dataset 上的表現。
 
-### 9.1 Baseline（未 finetune）評估
+### 9.1 Baseline（GenImage 預訓練模型）評估
 
 步驟：
 
-1. 使用相同的 frame dataset（train/val/test 都已準備好）。
-2. 建立「原始 AIDE 模型」：
-   - 使用同一組 `resnet_path`、`convnext_path`，但不做任何 finetune（可以直接載入官方提供的 finetune 權重，視你手上權重而定）。
-3. 撰寫 `scripts/eval_aide_baseline.py`：
-   - 載入模型與權重。
-   - 使用 `TestDataset` 對 `data/frames/test/youtube_v1` 做 inference。
-   - 計算：
-     - Accuracy。
-     - Precision / Recall / F1（for fake class）。
-     - ROC AUC（如有需要）。
-4. 將結果存成：`results/baseline_youtube_v1/metrics_test.json`。
+1. 使用相同的 frame dataset（test set 已準備好）。
+2. 載入「GenImage 預訓練模型」：
+   - 使用 `GenImage_train.pth`，不做任何 fine-tune
+   - 這個模型已經在 GenImage 資料集上訓練過，代表「out-of-domain」效能
+3. 執行評估：
+   ```bash
+   python scripts/eval_aide.py \
+     --eval_data_path data/frames/test/youtube_v1 \
+     --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
+     --convnext_path laion2b_s34b_b82k_augreg_soup \
+     --resume external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth \
+     --output_dir results/baseline_youtube_v1
+   ```
+4. 計算指標：
+   - Accuracy
+   - Precision / Recall / F1（for fake class）
+   - AP (Average Precision)
+5. 將結果存成：`results/baseline_youtube_v1/metrics_test.json`
+
+**Baseline 的意義**：
+- 評估 GenImage 預訓練模型在 YouTube 影片 frames 上的「零樣本」效能
+- 與 Phase 1 fine-tune 後的效能比較，量化 domain adaptation 的提升
 
 ### 9.2 Fine-tuned 模型評估
 
 訓練完成（Phase 1）後：
 
 1. 使用相同的 test set：`data/frames/test/youtube_v1`。
-2. 使用同樣的 `scripts/eval_aide_baseline.py`，但改為載入：
-   - Phase 1 最佳 checkpoint，例如 `results/phase1_youtube_v1/checkpoints/ckpt_best.pth`。
+2. 執行評估：
+   ```bash
+   python scripts/eval_aide.py \
+     --eval_data_path data/frames/test/youtube_v1 \
+     --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
+     --convnext_path laion2b_s34b_b82k_augreg_soup \
+     --checkpoint results/phase1_youtube_v1/checkpoints/ckpt_best.pth \
+     --output_dir results/phase1_youtube_v1
+   ```
+   **注意**：使用 `--checkpoint` 載入 fine-tuned 模型（而非 `--resume`）
 3. 存成：`results/phase1_youtube_v1/metrics_test.json`。
 
 ### 9.3 結果比較與整理
@@ -937,13 +1058,12 @@ git push
 
 ### 13.5 AIDE 模型準備
 
-- [ ] 已下載 AIDE 預訓練權重：
-  - [ ] ResNet50 SRM 權重
-  - [ ] Open CLIP ConvNeXt 權重
-  - [ ] （可選）AIDE 整體 checkpoint
-- [ ] 權重已放在 `external/AIDE/pretrained_ckpts/`
-- [ ] `scripts/aide_phase1_utils.py` 已實作（凍結 backbone）
-- [ ] 測試可以成功建立模型並 forward 一個 dummy input
+- [x] 已確認 AIDE GenImage 預訓練權重：
+  - [x] GenImage_train.pth（3.4GB）已下載
+  - [x] 位於 `external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth`
+  - [x] 包含所有必要組件（HPF, ResNet, ConvNeXt, classifier）
+- [x] `scripts/train_phase1.py` 已實作（使用 AIDE 原始訓練邏輯）
+- [x] 測試可以成功載入模型並使用
 
 ### 13.6 Phase 1 訓練
 

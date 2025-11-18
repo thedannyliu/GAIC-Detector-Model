@@ -15,6 +15,12 @@ import sys
 import time
 from pathlib import Path
 import logging
+import warnings
+
+# Suppress warnings
+warnings.filterwarnings('ignore', category=UserWarning, module='torchvision')
+warnings.filterwarnings('ignore', category=UserWarning, module='torch.functional')
+os.environ['PYTHONWARNINGS'] = 'ignore'
 
 import torch
 import torch.backends.cudnn as cudnn
@@ -69,7 +75,7 @@ def get_args_parser():
     parser.add_argument('--opt', default='adamw', type=str, metavar='OPTIMIZER',
                         help='Optimizer (default: "adamw"')
     
-    # 其他
+        # 其他
     parser.add_argument('--output_dir', default='results/phase1_youtube_v1',
                         help='輸出目錄')
     parser.add_argument('--device', default='cuda',
@@ -83,9 +89,15 @@ def get_args_parser():
     parser.add_argument('--start_epoch', default=0, type=int, metavar='N',
                         help='Start epoch')
     parser.add_argument('--eval_freq', default=1, type=int,
-                        help='Evaluation frequency')
+                        help='Evaluation frequency (default: 1)')
     parser.add_argument('--save_freq', default=5, type=int,
-                        help='Checkpoint save frequency')
+                        help='Checkpoint save frequency (default: 5)')
+    
+    # Early Stopping
+    parser.add_argument('--early_stop_patience', default=5, type=int,
+                        help='Early stopping patience (default: 5 epochs)')
+    parser.add_argument('--early_stop_delta', default=0.001, type=float,
+                        help='Minimum change in validation accuracy to qualify as improvement (default: 0.001)')
     
     return parser
 
@@ -173,13 +185,17 @@ def evaluate(model, data_loader, device):
     recall = tp / (tp + fn) if (tp + fn) > 0 else 0
     f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0
     
-    logger.info(f'Val Loss: {metric_logger.loss.global_avg:.4f} '
-                f'Acc: {metric_logger.acc.global_avg:.2f}% '
+    # 獲取平均loss和accuracy
+    avg_loss = metric_logger.meters['loss'].global_avg
+    avg_acc = metric_logger.meters['acc'].global_avg
+    
+    logger.info(f'Val Loss: {avg_loss:.4f} '
+                f'Acc: {avg_acc:.2f}% '
                 f'Precision: {precision:.4f} Recall: {recall:.4f} F1: {f1:.4f}')
     
     return {
-        'loss': metric_logger.loss.global_avg,
-        'acc': metric_logger.acc.global_avg,
+        'loss': avg_loss,
+        'acc': avg_acc,
         'precision': precision,
         'recall': recall,
         'f1': f1
@@ -354,17 +370,29 @@ def main(args):
     if args.resume:
         checkpoint = torch.load(args.resume, map_location='cpu')
         model.load_state_dict(checkpoint['model'])
-        optimizer.load_state_dict(checkpoint['optimizer'])
-        start_epoch = checkpoint['epoch'] + 1
-        best_acc = checkpoint.get('best_acc', 0.0)
-        logger.info(f"Resumed from {args.resume} (epoch {start_epoch})")
+        
+        # 只在 checkpoint 包含 optimizer 狀態時載入（training checkpoint）
+        # GenImage_train.pth 只包含模型權重，沒有 optimizer 狀態
+        if 'optimizer' in checkpoint:
+            optimizer.load_state_dict(checkpoint['optimizer'])
+            start_epoch = checkpoint['epoch'] + 1
+            best_acc = checkpoint.get('best_acc', 0.0)
+            logger.info(f"Resumed training from {args.resume} (epoch {start_epoch})")
+        else:
+            logger.info(f"Loaded model weights from {args.resume} (starting fresh training)")
+            start_epoch = 0
     
     # 訓練
     logger.info("Start training...")
     logger.info(f"Training for {args.epochs} epochs")
+    logger.info(f"Early stopping: patience={args.early_stop_patience}, delta={args.early_stop_delta}")
     
     train_stats_all = []
     val_stats_all = []
+    
+    # Early stopping variables
+    epochs_no_improve = 0
+    early_stop = False
     
     for epoch in range(start_epoch, args.epochs):
         # 訓練
@@ -378,9 +406,11 @@ def main(args):
             val_stats = evaluate(model, val_loader, device)
             val_stats_all.append({'epoch': epoch, **val_stats})
             
-            # 儲存 best checkpoint
-            if val_stats['acc'] > best_acc:
+            # 儲存 best checkpoint 並檢查 early stopping
+            if val_stats['acc'] > best_acc + args.early_stop_delta:
+                # Significant improvement
                 best_acc = val_stats['acc']
+                epochs_no_improve = 0
                 checkpoint_path = output_dir / 'checkpoints' / 'ckpt_best.pth'
                 torch.save({
                     'model': model.state_dict(),
@@ -390,6 +420,17 @@ def main(args):
                     'args': args,
                 }, checkpoint_path)
                 logger.info(f"✓ Saved best checkpoint (acc={best_acc:.2f}%) to {checkpoint_path}")
+            else:
+                # No improvement
+                epochs_no_improve += 1
+                logger.info(f"No improvement for {epochs_no_improve} epoch(s) (best: {best_acc:.2f}%, current: {val_stats['acc']:.2f}%)")
+                
+                if epochs_no_improve >= args.early_stop_patience:
+                    logger.info(f"\n{'='*60}")
+                    logger.info(f"Early stopping triggered! No improvement for {args.early_stop_patience} epochs.")
+                    logger.info(f"Best validation accuracy: {best_acc:.2f}%")
+                    logger.info(f"{'='*60}\n")
+                    early_stop = True
         
         # 定期儲存 checkpoint
         if (epoch + 1) % args.save_freq == 0 or epoch == args.epochs - 1:
@@ -402,6 +443,10 @@ def main(args):
                 'args': args,
             }, checkpoint_path)
             logger.info(f"✓ Saved checkpoint to {checkpoint_path}")
+        
+        # Break if early stopping triggered
+        if early_stop:
+            break
     
     # 儲存訓練統計
     with open(output_dir / 'metrics' / 'train_stats.json', 'w') as f:
