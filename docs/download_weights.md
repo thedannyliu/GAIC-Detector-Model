@@ -1,58 +1,59 @@
-# AIDE 預訓練權重下載指南
+# Pretrained Weights Download Guide
 
-## 權重來源
+AIDE requires large pretrained weights that are not included in this repository.
 
-**Google Drive 連結**：https://drive.google.com/file/d/1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz/view?usp=drive_link
+## What You Need
 
-## 下載方式
+| File | Size | Purpose |
+|------|------|---------|
+| `GenImage_train.pth` | ~3.4 GB | Full AIDE model pretrained on GenImage dataset (used for fine-tuning) |
+| `resnet50.pth` | ~100 MB | ResNet50 SRM backbone (used for model initialization) |
 
-### 方法 1：手動下載（推薦）
+## Download
 
-1. 點擊上面的 Google Drive 連結
-2. 下載檔案（可能是 `aide_weights.zip` 或類似名稱）
-3. 解壓縮後，將權重檔案放置到以下目錄：
-   ```
-   external/AIDE/pretrained_ckpts/
-   ```
+Download the weights from the official AIDE Google Drive:
 
-### 方法 2：使用 gdown（如果環境支援）
+**Link:** https://drive.google.com/file/d/1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz/view?usp=drive_link
+
+### Option A — Manual download (recommended)
+
+1. Open the Google Drive link above.
+2. Download the archive.
+3. Extract and place files under `external/AIDE/pretrained_ckpts/`:
+
+```
+external/AIDE/pretrained_ckpts/
+├── resnet50.pth
+└── AIDE_checkpoints/
+    └── GenImage_train.pth
+```
+
+### Option B — Using `gdown`
 
 ```bash
-# 安裝 gdown
 pip install gdown
 
-# 建立目錄
-mkdir -p external/AIDE/pretrained_ckpts
+mkdir -p external/AIDE/pretrained_ckpts/AIDE_checkpoints
 
-# 下載（需要替換成正確的檔案 ID）
-gdown 1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz -O external/AIDE/pretrained_ckpts/aide_weights.zip
+# Download the archive (replace FILE_ID with the actual ID from the Drive link)
+gdown <FILE_ID> -O external/AIDE/pretrained_ckpts/aide_weights.zip
 
-# 解壓縮
 cd external/AIDE/pretrained_ckpts
 unzip aide_weights.zip
 ```
 
-## 預期的權重檔案
+## Verify
 
-下載並解壓後，應該包含以下檔案：
-
-```
-external/AIDE/pretrained_ckpts/
-├── resnet50.pth              # ResNet50 SRM backbone
-├── open_clip_pytorch_model.bin  # Open CLIP ConvNeXt weights
-└── (可選) aide_base.pth      # AIDE 整體 checkpoint
-```
-
-## 驗證權重
-
-下載完成後，執行以下命令驗證：
+After downloading, check that the required files exist:
 
 ```bash
-python scripts/check_aide_weights.py
+ls -lh external/AIDE/pretrained_ckpts/resnet50.pth
+ls -lh external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth
 ```
 
-## 注意事項
+## Notes
 
-- 權重檔案通常很大（數百 MB 到數 GB），下載需要時間
-- 這些檔案已被 `.gitignore` 排除，不會被推到 GitHub
-- 如果檔案結構不同，請參考 AIDE 官方文件調整路徑
+- These files are excluded from version control via `.gitignore`.
+- For more details on the AIDE model and its weights, see the  
+  [AIDE GitHub repository](https://github.com/shilinyan99/AIDE) and  
+  [arXiv:2406.19435](https://arxiv.org/abs/2406.19435).

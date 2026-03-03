@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-AIDE Phase 1 工具函數
+AIDE Phase 1 utility functions.
 
-根據 master_plan.md Section 8 的規格實作
-Phase 1: 只訓練 classifier head，凍結所有 backbone
+Implements Phase 1 fine-tuning strategy from the project plan:
+- Freeze all backbone layers (HPF, ResNet SRM, ConvNeXt)
+- Train only: convnext_proj (Linear 3072→256) and fc (classifier MLP)
 """
 
 import sys
@@ -11,7 +12,7 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
-# 將 AIDE 加入 path
+# Add AIDE to path
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 AIDE_ROOT = PROJECT_ROOT / "external" / "AIDE"
 sys.path.insert(0, str(AIDE_ROOT))
@@ -21,174 +22,165 @@ from models.AIDE import AIDE as AIDE_fn
 
 def build_aide_phase1(resnet_path: str, convnext_path: str, device='cuda'):
     """
-    建立 Phase 1 的 AIDE 模型
-    
-    Phase 1 策略:
-    - 凍結所有 backbone (CLIP ConvNeXt, ResNet SRM, HPF)
-    - 只訓練:
-      1. convnext_proj (Linear, 3072 → 256)
-      2. fc (Mlp, 2048+256 → 1024 → 2)
-    
+    Build the AIDE model with Phase 1 freezing strategy.
+
+    Phase 1 strategy:
+    - Freeze all backbone parameters (CLIP ConvNeXt, ResNet SRM, HPF)
+    - Unfreeze only:
+        1. convnext_proj  (Linear, 3072 -> 256)
+        2. fc             (Mlp, 2048+256 -> 1024 -> 2)
+
     Args:
-        resnet_path: ResNet50 SRM 權重路徑
-        convnext_path: Open CLIP ConvNeXt 權重路徑
+        resnet_path: Path to ResNet50 SRM pretrained weights
+        convnext_path: Open CLIP ConvNeXt weights (path or pretrained string)
         device: 'cuda' or 'cpu'
-    
+
     Returns:
-        model: 已凍結好 backbone 的 AIDE 模型
+        model: AIDE model with frozen backbones, ready for Phase 1 training
     """
-    
+
     print("=" * 60)
-    print("建立 AIDE Phase 1 模型")
+    print("Building AIDE Phase 1 model")
     print("=" * 60)
-    
-    # 建立模型
-    print(f"\n載入 AIDE 模型...")
-    print(f"  ResNet 權重: {resnet_path}")
-    print(f"  ConvNeXt 權重: {convnext_path}")
-    
+
+    print(f"\nLoading AIDE model...")
+    print(f"  ResNet path: {resnet_path}")
+    print(f"  ConvNeXt path: {convnext_path}")
+
     model = AIDE_fn(
         resnet_path=resnet_path,
         convnext_path=convnext_path
     )
-    
-    # 1. 先全部凍結
-    print(f"\n凍結所有參數...")
+
+    # Step 1: Freeze all parameters
+    print(f"\nFreezing all parameters...")
     for name, param in model.named_parameters():
         param.requires_grad = False
-    
-    # 2. 開啟 convnext_proj 的訓練
-    print(f"\n解凍 convnext_proj...")
+
+    # Step 2: Unfreeze convnext_proj
+    print(f"\nUnfreezing convnext_proj...")
     if hasattr(model, 'convnext_proj'):
         for param in model.convnext_proj.parameters():
             param.requires_grad = True
     else:
-        print("  ⚠ Warning: model 沒有 convnext_proj 屬性")
-    
-    # 3. 開啟 fc (classifier head) 的訓練
-    print(f"解凍 fc (classifier head)...")
+        print("  Warning: model has no convnext_proj attribute")
+
+    # Step 3: Unfreeze fc (classifier head)
+    print(f"Unfreezing fc (classifier head)...")
     if hasattr(model, 'fc'):
         for param in model.fc.parameters():
             param.requires_grad = True
     else:
-        print("  ⚠ Warning: model 沒有 fc 屬性")
-    
-    # 移到指定 device
+        print("  Warning: model has no fc attribute")
+
+    # Move to device
     model = model.to(device)
-    
-    # 印出可訓練參數統計
+
+    # Print parameter statistics
     trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total_params = sum(p.numel() for p in model.parameters())
     trainable_percent = 100 * trainable_params / total_params if total_params > 0 else 0
-    
-    print(f"\n參數統計:")
-    print(f"  可訓練參數: {trainable_params:,} ({trainable_percent:.2f}%)")
-    print(f"  總參數: {total_params:,}")
-    print(f"  凍結參數: {total_params - trainable_params:,}")
-    
-    # 印出可訓練的層
-    print(f"\n可訓練的層:")
+
+    print(f"\nParameter summary:")
+    print(f"  Trainable: {trainable_params:,} ({trainable_percent:.2f}%)")
+    print(f"  Total:     {total_params:,}")
+    print(f"  Frozen:    {total_params - trainable_params:,}")
+
+    print(f"\nTrainable layers:")
     for name, param in model.named_parameters():
         if param.requires_grad:
-            print(f"  ✓ {name}: {param.shape}")
-    
+            print(f"  + {name}: {param.shape}")
+
     print("=" * 60)
-    
+
     return model
 
 
 def get_trainable_params(model):
     """
-    取得所有可訓練的參數
-    
+    Return all trainable parameters of the model.
+
     Args:
-        model: AIDE 模型
-    
+        model: AIDE model
+
     Returns:
-        list of parameters that require grad
+        list of parameters with requires_grad=True
     """
     return [p for p in model.parameters() if p.requires_grad]
 
 
 def print_model_summary(model):
     """
-    印出模型結構摘要
-    
+    Print a summary of the AIDE model structure.
+
     Args:
-        model: AIDE 模型
+        model: AIDE model
     """
-    
+
     print("\n" + "=" * 60)
-    print("AIDE 模型結構摘要")
+    print("AIDE Model Structure Summary")
     print("=" * 60)
-    
-    print("\n主要模組:")
-    
-    # HPF
+
+    print("\nMain modules:")
+
     if hasattr(model, 'hpf'):
-        print(f"  ✓ HPF (High Pass Filter)")
-    
-    # ResNet backbones
+        print(f"  - HPF (High Pass Filter)")
     if hasattr(model, 'model_min'):
-        print(f"  ✓ model_min (Low-freq ResNet)")
+        print(f"  - model_min (Low-freq ResNet)")
     if hasattr(model, 'model_max'):
-        print(f"  ✓ model_max (High-freq ResNet)")
-    
-    # CLIP ConvNeXt
+        print(f"  - model_max (High-freq ResNet)")
     if hasattr(model, 'vit'):
-        print(f"  ✓ vit (CLIP ConvNeXt backbone)")
-    
-    # Projection & Classifier
+        print(f"  - vit (CLIP ConvNeXt backbone)")
     if hasattr(model, 'convnext_proj'):
-        print(f"  ✓ convnext_proj (ConvNeXt feature projection)")
+        print(f"  - convnext_proj (ConvNeXt feature projection) [TRAINABLE]")
     if hasattr(model, 'fc'):
-        print(f"  ✓ fc (Final classifier)")
-    
+        print(f"  - fc (Final classifier) [TRAINABLE]")
+
     print("=" * 60)
 
 
 def verify_phase1_setup(model):
     """
-    驗證 Phase 1 設置是否正確
-    
+    Verify that the Phase 1 freezing strategy is correctly applied.
+
     Args:
-        model: AIDE 模型
-    
+        model: AIDE model
+
     Returns:
         bool: True if setup is correct
     """
-    
+
     print("\n" + "=" * 60)
-    print("驗證 Phase 1 設置")
+    print("Verifying Phase 1 setup")
     print("=" * 60)
-    
+
     issues = []
-    
-    # 檢查 convnext_proj 是否可訓練
+
+    # Check convnext_proj is trainable
     if hasattr(model, 'convnext_proj'):
         proj_trainable = any(p.requires_grad for p in model.convnext_proj.parameters())
         if proj_trainable:
-            print("  ✓ convnext_proj 可訓練")
+            print("  OK: convnext_proj is trainable")
         else:
-            print("  ✗ convnext_proj 不可訓練")
+            print("  FAIL: convnext_proj is NOT trainable")
             issues.append("convnext_proj should be trainable")
     else:
-        print("  ✗ 找不到 convnext_proj")
+        print("  FAIL: convnext_proj not found")
         issues.append("convnext_proj not found")
-    
-    # 檢查 fc 是否可訓練
+
+    # Check fc is trainable
     if hasattr(model, 'fc'):
         fc_trainable = any(p.requires_grad for p in model.fc.parameters())
         if fc_trainable:
-            print("  ✓ fc (classifier) 可訓練")
+            print("  OK: fc (classifier) is trainable")
         else:
-            print("  ✗ fc (classifier) 不可訓練")
+            print("  FAIL: fc (classifier) is NOT trainable")
             issues.append("fc should be trainable")
     else:
-        print("  ✗ 找不到 fc")
+        print("  FAIL: fc not found")
         issues.append("fc not found")
-    
-    # 檢查 backbone 是否凍結
+
+    # Check backbones are frozen
     backbone_modules = ['hpf', 'model_min', 'model_max', 'vit']
     for module_name in backbone_modules:
         if hasattr(model, module_name):
@@ -196,60 +188,59 @@ def verify_phase1_setup(model):
             if hasattr(module, 'parameters'):
                 frozen = all(not p.requires_grad for p in module.parameters())
                 if frozen:
-                    print(f"  ✓ {module_name} 已凍結")
+                    print(f"  OK: {module_name} is frozen")
                 else:
-                    print(f"  ✗ {module_name} 未凍結")
+                    print(f"  FAIL: {module_name} is NOT frozen")
                     issues.append(f"{module_name} should be frozen")
-    
+
     print("=" * 60)
-    
+
     if issues:
-        print("\n⚠ 發現問題:")
+        print("\nIssues found:")
         for issue in issues:
             print(f"  - {issue}")
         return False
     else:
-        print("\n✓ Phase 1 設置正確！")
+        print("\nPhase 1 setup is correct!")
         return True
 
 
 def test_forward(model, batch_size=2, device='cuda'):
     """
-    測試模型 forward pass
-    
+    Run a test forward pass to verify the model works.
+
     Args:
-        model: AIDE 模型
-        batch_size: batch size
+        model: AIDE model
+        batch_size: batch size to test
         device: 'cuda' or 'cpu'
-    
+
     Returns:
         bool: True if forward pass succeeds
     """
-    
+
     print("\n" + "=" * 60)
-    print("測試模型 forward pass")
+    print("Testing model forward pass")
     print("=" * 60)
-    
+
     try:
-        # AIDE 的輸入 shape: [B, 5, 3, 256, 256]
-        # 5 張圖片的 batch
+        # AIDE expects input shape: [B, 5, 3, 256, 256]
         dummy_input = torch.randn(batch_size, 5, 3, 256, 256).to(device)
-        
-        print(f"\n輸入 shape: {dummy_input.shape}")
-        
+
+        print(f"\nInput shape: {dummy_input.shape}")
+
         model.eval()
         with torch.no_grad():
             output = model(dummy_input)
-        
-        print(f"輸出 shape: {output.shape}")
-        print(f"輸出範圍: [{output.min().item():.4f}, {output.max().item():.4f}]")
-        
-        print("\n✓ Forward pass 成功！")
+
+        print(f"Output shape: {output.shape}")
+        print(f"Output range: [{output.min().item():.4f}, {output.max().item():.4f}]")
+
+        print("\nForward pass succeeded!")
         print("=" * 60)
         return True
-        
+
     except Exception as e:
-        print(f"\n✗ Forward pass 失敗:")
+        print(f"\nForward pass FAILED:")
         print(f"  {e}")
         print("=" * 60)
         import traceback
@@ -259,30 +250,24 @@ def test_forward(model, batch_size=2, device='cuda'):
 
 if __name__ == '__main__':
     """
-    測試 Phase 1 模型建立
+    Quick test: build the Phase 1 model and verify setup.
     """
-    
+
     import argparse
-    
-    parser = argparse.ArgumentParser(description='測試 AIDE Phase 1 模型建立')
-    parser.add_argument('--resnet_path', type=str, required=True, help='ResNet50 權重路徑')
-    parser.add_argument('--convnext_path', type=str, required=True, help='ConvNeXt 權重路徑')
+
+    parser = argparse.ArgumentParser(description='Test AIDE Phase 1 model setup')
+    parser.add_argument('--resnet_path', type=str, required=True, help='Path to ResNet50 weights')
+    parser.add_argument('--convnext_path', type=str, required=True, help='ConvNeXt weights (path or pretrained string)')
     parser.add_argument('--device', type=str, default='cuda', choices=['cuda', 'cpu'])
-    
+
     args = parser.parse_args()
-    
-    # 建立模型
+
     model = build_aide_phase1(
         resnet_path=args.resnet_path,
         convnext_path=args.convnext_path,
         device=args.device
     )
-    
-    # 印出摘要
+
     print_model_summary(model)
-    
-    # 驗證設置
     verify_phase1_setup(model)
-    
-    # 測試 forward
     test_forward(model, batch_size=2, device=args.device)

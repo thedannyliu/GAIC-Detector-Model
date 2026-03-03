@@ -1,8 +1,16 @@
 #!/bin/bash
+# SLURM job script for Phase 1 training on PACE Phoenix cluster.
+#
+# Usage:
+#   sbatch scripts/submit_train.sh
+#
+# Customize the SBATCH directives below for your account and resource needs.
+# See: https://docs.pace.gatech.edu/
+#
 #SBATCH --job-name=aide_phase1
-#SBATCH --account=gts-agarg35-ideas_l40s
-#SBATCH --partition=gpu-l40s
-#SBATCH --qos=inferno
+#SBATCH --account=YOUR_ACCOUNT       # e.g. gts-XXXXX-ideas_l40s
+#SBATCH --partition=gpu-l40s         # Adjust for your cluster partition
+#SBATCH --qos=inferno                # QoS level (check with your PI)
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=4
@@ -11,26 +19,26 @@
 #SBATCH --time=12:00:00
 #SBATCH --output=logs/slurm_%j.out
 #SBATCH --error=logs/slurm_%j.err
-#SBATCH --nodelist=atl1-1-01-010-31-0
+# Optional: pin to a specific node or exclude a faulty node
+# #SBATCH --nodelist=<node-name>
+# #SBATCH --exclude=<node-name>
 
-# 載入模組
+# Load required modules
 module load anaconda3
 
-# 激活環境
+# Activate conda environment
 source activate gaic-detector
 
-# 切換到專案目錄
+# Change to project directory
 cd /storage/home/hcoda1/9/eliu354/r-agarg35-0/projects/GAICD-Detector-Model
 
-# 設定環境變數
 export CUDA_VISIBLE_DEVICES=0
 
-# 執行訓練
-echo "開始訓練 Phase 1..."
-echo "使用 GPU: $(nvidia-smi --query-gpu=name --format=csv,noheader)"
-echo "="================================================================
+echo "Starting Phase 1 training..."
+echo "GPU: $(nvidia-smi --query-gpu=name --format=csv,noheader)"
+echo "================================================================"
 
 bash scripts/train_phase1.sh
 
-echo "="================================================================
-echo "訓練完成！"
+echo "================================================================"
+echo "Training complete!"

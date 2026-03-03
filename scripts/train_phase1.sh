@@ -1,78 +1,81 @@
 #!/usr/bin/env bash
-# Phase 1 訓練 shell wrapper
+# Phase 1 training shell wrapper.
+# Activates the conda environment and launches train_phase1.py with sensible defaults.
+# All parameters can be overridden via environment variables.
+#
+# Example (override batch size and output dir):
+#   BATCH_SIZE=32 OUTPUT_DIR=results/my_run bash scripts/train_phase1.sh
 
-set -e  # 遇到錯誤立即退出
+set -e  # Exit immediately on error
 
-# 專案根目錄
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_ROOT"
 
-# 激活 conda 環境
-echo "激活 conda 環境: gaic-detector"
+# Activate conda environment
+echo "Activating conda environment: gaic-detector"
 eval "$(conda shell.bash hook)"
 conda activate gaic-detector
 
-# 預設參數（可以透過環境變數覆寫）
+# Default parameters (override via environment variables)
 DATA_PATH="${DATA_PATH:-data/frames/train}"
 EVAL_DATA_PATH="${EVAL_DATA_PATH:-data/frames/val}"
 RESNET_PATH="${RESNET_PATH:-external/AIDE/pretrained_ckpts/resnet50.pth}"
-CONVNEXT_PATH="${CONVNEXT_PATH:-laion2b_s34b_b82k_augreg_soup}"  # 使用 pretrained 字串
-PRETRAINED_CKPT="${PRETRAINED_CKPT:-external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth}"  # GenImage pretrained model
+CONVNEXT_PATH="${CONVNEXT_PATH:-laion2b_s34b_b82k_augreg_soup}"   # pretrained string
+PRETRAINED_CKPT="${PRETRAINED_CKPT:-external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth}"
 OUTPUT_DIR="${OUTPUT_DIR:-results/phase1_youtube_v1}"
 BATCH_SIZE="${BATCH_SIZE:-64}"
 EPOCHS="${EPOCHS:-30}"
 LR="${LR:-5e-4}"
 NUM_WORKERS="${NUM_WORKERS:-4}"
 
-echo "="================================================================
-echo "AIDE Phase 1 Training (Fine-tune from GenImage)"
-echo "="================================================================
-echo "Data path: $DATA_PATH"
-echo "Eval data path: $EVAL_DATA_PATH"
-echo "Pretrained checkpoint: $PRETRAINED_CKPT"
-echo "ResNet path: $RESNET_PATH"
-echo "ConvNeXt path: $CONVNEXT_PATH"
-echo "Output dir: $OUTPUT_DIR"
-echo "Batch size: $BATCH_SIZE"
-echo "Epochs: $EPOCHS"
-echo "Learning rate: $LR"
-echo "="================================================================
+echo "================================================================"
+echo "AIDE Phase 1 Training (fine-tune from GenImage checkpoint)"
+echo "================================================================"
+echo "Data path:          $DATA_PATH"
+echo "Eval data path:     $EVAL_DATA_PATH"
+echo "Pretrained ckpt:    $PRETRAINED_CKPT"
+echo "ResNet path:        $RESNET_PATH"
+echo "ConvNeXt path:      $CONVNEXT_PATH"
+echo "Output dir:         $OUTPUT_DIR"
+echo "Batch size:         $BATCH_SIZE"
+echo "Epochs:             $EPOCHS"
+echo "Learning rate:      $LR"
+echo "================================================================"
 
-# 檢查預訓練 checkpoint 是否存在
+# Check for GenImage pretrained checkpoint
 if [ ! -f "$PRETRAINED_CKPT" ]; then
-    echo "警告: GenImage pretrained checkpoint 不存在: $PRETRAINED_CKPT"
-    echo "將從頭訓練（使用 backbone 權重）"
+    echo "Warning: GenImage pretrained checkpoint not found: $PRETRAINED_CKPT"
+    echo "Training will start from backbone weights only."
     RESUME_ARG=""
 else
-    echo "✓ 找到 GenImage pretrained checkpoint"
+    echo "Found GenImage pretrained checkpoint."
     RESUME_ARG="--resume $PRETRAINED_CKPT"
 fi
 
-# 檢查權重檔案是否存在（僅在從頭訓練時需要）
+# If not resuming from a full checkpoint, ResNet weights must exist for model init
 if [ -z "$RESUME_ARG" ]; then
     if [ ! -f "$RESNET_PATH" ]; then
-        echo "錯誤: ResNet 權重不存在: $RESNET_PATH"
-        echo "請參考 docs/download_weights.md 下載權重"
+        echo "Error: ResNet weights not found: $RESNET_PATH"
+        echo "See docs/download_weights.md for download instructions."
         exit 1
     fi
 fi
 
-# 檢查資料目錄是否存在
+# Validate data directories
 if [ ! -d "$DATA_PATH" ]; then
-    echo "錯誤: 訓練資料目錄不存在: $DATA_PATH"
-    echo "請先執行: python scripts/split_dataset.py"
+    echo "Error: Training data directory not found: $DATA_PATH"
+    echo "Run python scripts/split_dataset.py first."
     exit 1
 fi
 
 if [ ! -d "$EVAL_DATA_PATH" ]; then
-    echo "錯誤: 驗證資料目錄不存在: $EVAL_DATA_PATH"
-    echo "請先執行: python scripts/split_dataset.py"
+    echo "Error: Validation data directory not found: $EVAL_DATA_PATH"
+    echo "Run python scripts/split_dataset.py first."
     exit 1
 fi
 
-# 執行訓練
 echo ""
-echo "開始訓練..."
+echo "Starting training..."
 echo ""
 
 python scripts/train_phase1.py \
@@ -87,10 +90,9 @@ python scripts/train_phase1.py \
     --num_workers "$NUM_WORKERS" \
     --pin_mem \
     $RESUME_ARG \
-    "$@"  # 傳遞額外參數
+    "$@"  # Forward any extra arguments
 
 echo ""
-echo "="================================================================
-echo "訓練完成！"
-echo "結果儲存在: $OUTPUT_DIR"
-echo "="================================================================
+echo "================================================================"
+echo "Training complete! Results saved to: $OUTPUT_DIR"
+echo "================================================================"
