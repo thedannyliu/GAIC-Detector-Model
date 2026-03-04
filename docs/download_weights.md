@@ -35,8 +35,9 @@ pip install gdown
 
 mkdir -p external/AIDE/pretrained_ckpts/AIDE_checkpoints
 
-# Download the archive (replace FILE_ID with the actual ID from the Drive link)
-gdown <FILE_ID> -O external/AIDE/pretrained_ckpts/aide_weights.zip
+# Download from the shared Drive link (FILE_ID: 1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz)
+gdown --fuzzy "https://drive.google.com/file/d/1ZJCJmzyIrbSOROS7bKTgSm-Fe6yHsVXz/view?usp=drive_link" \
+  -O external/AIDE/pretrained_ckpts/aide_weights.zip
 
 cd external/AIDE/pretrained_ckpts
 unzip aide_weights.zip
@@ -50,6 +51,8 @@ After downloading, check that the required files exist:
 ls -lh external/AIDE/pretrained_ckpts/resnet50.pth
 ls -lh external/AIDE/pretrained_ckpts/AIDE_checkpoints/GenImage_train.pth
 ```
+
+If either file is missing after unzip, move/copy it into the expected path above before training.
 
 ## Notes
 

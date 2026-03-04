@@ -54,7 +54,8 @@ The dataset was split at the video level (no leakage between splits):
 | Phase 1 (no early stopping) | 77.86% | 0.9271 | +7.20% |
 | **Phase 1 Improved** ✅ | **79.92%** | **0.9447** | **+9.26%** |
 
-The best checkpoint is `Phase 1 Improved` (early stopping at epoch 3).
+The best checkpoint is `results/phase1_youtube_v1_v2/checkpoints/ckpt_best.pth`
+(best validation epoch: 7, early stopping triggered after epoch 12).
 
 ---
 
@@ -68,8 +69,8 @@ Install dependencies:
 
 ```bash
 # Clone this repository
-git clone https://github.com/thedannyliu/GAIC-Detector-Model.git
-cd GAIC-Detector-Model
+git clone https://github.com/thedannyliu/GAICD-Detector-Model.git
+cd GAICD-Detector-Model
 
 # Install AIDE's requirements
 pip install -r external/AIDE/requirements.txt
@@ -94,7 +95,7 @@ GAICD-Detector-Model/
 ├── docs/
 │   └── download_weights.md      # Instructions for downloading AIDE weights
 ├── external/
-│   └── AIDE/                    # AIDE source code (cloned from GitHub)
+│   └── AIDE/                    # Vendored AIDE source code
 ├── scripts/
 │   ├── aide_phase1_utils.py     # Model builder with Phase 1 freezing
 │   ├── extract_frames.py        # Video → frame extraction + deduplication
@@ -117,7 +118,8 @@ GAICD-Detector-Model/
 
 ### Step 1 — Set up AIDE
 
-Clone AIDE into the `external/` directory:
+This repository already vendors AIDE under `external/AIDE`.
+If the folder is missing (or you want to refresh it from upstream), clone it into `external/`:
 
 ```bash
 mkdir -p external
@@ -177,10 +179,16 @@ Key environment variables you can override:
 
 | Variable | Default | Description |
 |----------|---------|-------------|
+| `DATA_PATH` | `data/frames/train` | Training root (must contain dataset sub-folders like `youtube_v1/`) |
+| `EVAL_DATA_PATH` | `data/frames/val` | Validation root (must contain dataset sub-folders like `youtube_v1/`) |
 | `BATCH_SIZE` | 64 | Batch size per GPU |
 | `EPOCHS` | 30 | Max training epochs |
 | `LR` | 5e-4 | Learning rate |
 | `OUTPUT_DIR` | `results/phase1_youtube_v1` | Output directory |
+
+Important:
+- For training, pass the split root (`data/frames/train`), not a class-leaf directory.
+- `data/frames/train/youtube_v1` may fail in `TrainDataset` because of AIDE's directory parsing logic.
 
 ### Step 6 — Evaluate
 
@@ -196,7 +204,7 @@ Individual evaluation:
 
 ```bash
 python scripts/eval_aide.py \
-    --eval_data_path data/frames/test \
+    --eval_data_path data/frames/test/youtube_v1 \
     --resnet_path external/AIDE/pretrained_ckpts/resnet50.pth \
     --convnext_path laion2b_s34b_b82k_augreg_soup \
     --checkpoint results/phase1_youtube_v1_v2/checkpoints/ckpt_best.pth \
@@ -213,6 +221,8 @@ python scripts/compare_results.py \
     --output_dir results/comparison
 ```
 
+`--phase1_metrics` is required. If you run a 3-way comparison, pass both `--phase1_metrics` and `--phase1_improved_metrics`.
+
 ---
 
 ## PACE Phoenix Cluster Notes
@@ -223,6 +233,14 @@ This project was developed on Georgia Tech's [PACE Phoenix](https://docs.pace.ga
 - The SLURM scripts in `scripts/submit_*.sh` target the `gpu-l40s` partition. Edit `--account`, `--partition`, and `--qos` to match your allocation.
 - Optionally use `--nodelist` and `--exclude` directives if you encounter faulty GPU nodes.
 - Activate the environment with `conda activate gaic-detector` (or adjust to your environment name).
+
+---
+
+## Known Pitfalls
+
+- `train_phase1.py --data_path` expects a split root (for example, `data/frames/train`), not `.../0_real` or image-level paths.
+- `compare_results.py` always requires `--phase1_metrics` even when `--phase1_improved_metrics` is provided.
+- In `eval_aide.py`, `metrics_test.json:model_type` currently reflects whether a checkpoint was loaded, not whether the run is truly "baseline" vs "fine-tuned". Use the checkpoint path for ground truth.
 
 ---
 
