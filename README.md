@@ -69,8 +69,8 @@ Install dependencies:
 
 ```bash
 # Clone this repository
-git clone https://github.com/thedannyliu/GAICD-Detector-Model.git
-cd GAICD-Detector-Model
+git clone https://github.com/thedannyliu/GAIC-Detector-Model.git
+cd GAIC-Detector-Model
 
 # Install AIDE's requirements
 pip install -r external/AIDE/requirements.txt
